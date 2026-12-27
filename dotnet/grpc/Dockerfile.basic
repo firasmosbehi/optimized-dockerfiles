@@ -14,8 +14,6 @@ RUN dotnet publish -c Release -o /app/publish
 
 WORKDIR /app/publish
 
-EXPOSE 8080
-
-ENV ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080 8081
 
 CMD ["dotnet", "GrpcDemo.dll"]
