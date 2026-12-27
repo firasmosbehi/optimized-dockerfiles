@@ -1,170 +1,94 @@
-name: Build and Push Docker Images
+name: Build, test and publish images
 
 on:
+  pull_request:
   push:
     branches:
       - main
-    paths:
-      - 'javascript/**'
-      - 'python/**'
-      - '!**.md'
   workflow_dispatch:
     inputs:
-      framework:
-        description: 'Framework to build (e.g., javascript/react, python/flask)'
+      example:
+        description: 'Example path, e.g. python/flask (empty = all)'
         required: false
         type: string
 
+permissions:
+  contents: read
+
+# pipefail, so a failing command in a pipeline fails the step.
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  detect-changes:
+  list:
     runs-on: ubuntu-latest
     outputs:
-      frameworks: ${{ steps.filter.outputs.changes }}
+      examples: ${{ steps.list.outputs.examples }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Detect changed frameworks
-        uses: dorny/paths-filter@v3
-        id: filter
+      - uses: actions/checkout@v7
         with:
-          filters: |
-            javascript-react:
-              - 'javascript/react/**'
-            javascript-nextjs:
-              - 'javascript/nextjs/**'
-            javascript-angular:
-              - 'javascript/angular/**'
-            javascript-vue:
-              - 'javascript/vue/**'
-            javascript-svelte:
-              - 'javascript/svelte/**'
-            python-fastapi:
-              - 'python/fastapi/**'
-            python-flask:
-              - 'python/flask/**'
-            python-django:
-              - 'python/django/**'
-            python-streamlit:
-              - 'python/streamlit/**'
+          fetch-depth: 0 # the base commit must be there to diff against
 
-  build-and-push:
-    needs: detect-changes
+      - id: list
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'all' }}
+          EXAMPLE: ${{ inputs.example }}
+        run: |
+          if [ -n "$EXAMPLE" ]; then
+            examples=$(git ls-files '*/Dockerfile' | jq -Rnc --arg e "$EXAMPLE" \
+              '[inputs | rtrimstr("/Dockerfile") | select(. == $e)]
+               | if length == 1 then . else error("unknown example") end')
+          else
+            examples=$(scripts/changed-examples.sh "$BASE")
+          fi
+          echo "examples=$examples" >>"$GITHUB_OUTPUT"
+
+  test:
+    needs: list
+    if: needs.list.outputs.examples != '[]'
+    name: ${{ matrix.example }}
     runs-on: ubuntu-latest
-    if: needs.detect-changes.outputs.frameworks != '[]'
+    timeout-minutes: 30
+    # One publisher per example and ref, so an older push cannot finish after a
+    # newer one. PR runs get their own group and never wait.
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && github.run_id || github.ref }}-${{ matrix.example }}
+      cancel-in-progress: false
     strategy:
+      fail-fast: false
       matrix:
-        framework: ${{ fromJSON(needs.detect-changes.outputs.frameworks) }}
+        example: ${{ fromJSON(needs.list.outputs.examples) }}
+    env:
+      EXAMPLE: ${{ matrix.example }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Set framework variables
-        id: vars
-        run: |
-          # Convert framework name (e.g., "javascript-react") to path and tag
-          FRAMEWORK="${{ matrix.framework }}"
-          LANGUAGE=$(echo $FRAMEWORK | cut -d'-' -f1)
-          NAME=$(echo $FRAMEWORK | cut -d'-' -f2)
+      - name: Smoke test the optimized image
+        run: scripts/smoke.sh "$EXAMPLE"
 
-          echo "language=$LANGUAGE" >> $GITHUB_OUTPUT
-          echo "name=$NAME" >> $GITHUB_OUTPUT
-          echo "path=$LANGUAGE/$NAME" >> $GITHUB_OUTPUT
-          echo "tag=$NAME" >> $GITHUB_OUTPUT
+      - name: Smoke test the basic image
+        run: scripts/smoke.sh --basic "$EXAMPLE"
 
+      # Publish only from main, and only the two images tested above.
+      # No status function in these `if`s, so a failed step above skips them.
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and push optimized image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./${{ steps.vars.outputs.path }}
-          file: ./${{ steps.vars.outputs.path }}/Dockerfile
-          push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.tag }}-latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.tag }}-${{ github.sha }}
-          cache-from: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.tag }}-latest
-          cache-to: type=inline
-
-      - name: Build and push basic image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./${{ steps.vars.outputs.path }}
-          file: ./${{ steps.vars.outputs.path }}/Dockerfile.basic
-          push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.tag }}-basic-latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.tag }}-basic-${{ github.sha }}
-          cache-from: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.tag }}-basic-latest
-          cache-to: type=inline
-
-      - name: Build summary
+      - name: Push the tested images
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          REPO: ${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles
         run: |
-          echo "### ✅ Successfully built ${{ steps.vars.outputs.name }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Framework:** ${{ steps.vars.outputs.name }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Language:** ${{ steps.vars.outputs.language }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Path:** ${{ steps.vars.outputs.path }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Images pushed:**" >> $GITHUB_STEP_SUMMARY
-          echo "- \`${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.tag }}-latest\`" >> $GITHUB_STEP_SUMMARY
-          echo "- \`${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.tag }}-basic-latest\`" >> $GITHUB_STEP_SUMMARY
-
-  manual-build:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.framework != ''
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set framework variables
-        id: vars
-        run: |
-          FRAMEWORK="${{ github.event.inputs.framework }}"
-          NAME=$(basename $FRAMEWORK)
-
-          echo "path=$FRAMEWORK" >> $GITHUB_OUTPUT
-          echo "name=$NAME" >> $GITHUB_OUTPUT
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and push optimized image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./${{ steps.vars.outputs.path }}
-          file: ./${{ steps.vars.outputs.path }}/Dockerfile
-          push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.name }}-latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.name }}-${{ github.sha }}
-
-      - name: Build and push basic image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./${{ steps.vars.outputs.path }}
-          file: ./${{ steps.vars.outputs.path }}/Dockerfile.basic
-          push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.name }}-basic-latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles:${{ steps.vars.outputs.name }}-basic-${{ github.sha }}
-
-      - name: Build summary
-        run: |
-          echo "### ✅ Manually built ${{ steps.vars.outputs.name }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Framework:** ${{ steps.vars.outputs.name }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Path:** ${{ steps.vars.outputs.path }}" >> $GITHUB_STEP_SUMMARY
+          name=$(basename "$EXAMPLE")
+          # SHA tags first: -latest moves only once both of those are up.
+          for tag in "$GITHUB_SHA" latest; do
+            docker tag "smoke/$name:opt" "$REPO:$name-$tag"
+            docker push "$REPO:$name-$tag"
+            docker tag "smoke/$name:basic" "$REPO:$name-basic-$tag"
+            docker push "$REPO:$name-basic-$tag"
+          done

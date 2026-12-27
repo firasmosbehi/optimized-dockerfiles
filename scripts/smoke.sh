@@ -61,6 +61,19 @@ find_2xx_port() {
     return 1
 }
 
+# A real gRPC call: the HEALTHCHECK only covers HTTP/1 on 8081. The body is an
+# empty message; the status arrives in a trailer, which -D writes out.
+grpc_ok() {
+    local addr
+    addr=$(docker port "$cid" 8080/tcp 2>/dev/null | head -n 1)
+    [ -n "$addr" ] || return 1
+    printf '\0\0\0\0\0' |
+        curl -s --noproxy '*' --max-time 5 --http2-prior-knowledge \
+            -H 'content-type: application/grpc' -H 'te: trailers' --data-binary @- \
+            -D - -o /dev/null "http://$addr/greeter.Greeter/HealthCheck" |
+        grep -q '^grpc-status: 0'
+}
+
 fail() {
     echo "FAIL $dir $variant $1"
     if [ -n "$cid" ]; then
@@ -78,7 +91,7 @@ smoke() {
     : >"$tmp/log"
     [ -f "$dir/$dockerfile" ] || { fail "no $dockerfile"; return 1; }
     tag="smoke/$(basename "$dir"):$variant"
-    docker build -f "$dir/$dockerfile" -t "$tag" "$dir" >"$tmp/log" 2>&1 || { fail "build failed"; return 1; }
+    docker build --load -f "$dir/$dockerfile" -t "$tag" "$dir" >"$tmp/log" 2>&1 || { fail "build failed"; return 1; }
 
     if [ "$variant" = opt ]; then
         check=$(docker image inspect -f '{{if .Config.Healthcheck}}{{index .Config.Healthcheck.Test 0}}{{end}}' "$tag") ||
@@ -113,6 +126,10 @@ smoke() {
         fi
         sleep 2
     done
+
+    case $dir in
+        *dotnet/grpc) grpc_ok || { fail "no gRPC reply on 8080"; return 1; } ;;
+    esac
 
     # Probe before stopping; print after the PASS line.
     : >"$tmp/probes"
