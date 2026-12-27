@@ -6,7 +6,7 @@ FROM python:3.14-slim AS builder
 WORKDIR /app
 
 # Install Poetry and export plugin
-RUN pip install --no-cache-dir poetry poetry-plugin-export
+RUN pip install --no-cache-dir poetry==2.5.3 poetry-plugin-export
 
 # App dependencies go in their own venv; Poetry stays on the system Python
 RUN python -m venv /opt/venv
