@@ -6,7 +6,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
 COPY . .
 
@@ -22,6 +22,8 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+# Docker sets HOSTNAME to the container id; listen on every interface instead
+ENV HOSTNAME=0.0.0.0
 
 # Copy the standalone build
 COPY --from=builder /app/.next/standalone ./
@@ -31,7 +33,7 @@ COPY --from=builder /app/.next/static ./.next/static
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s \
-  CMD wget -qO- http://localhost:3000/ || exit 1
+  CMD wget -qO- http://127.0.0.1:3000/ || exit 1
 
 
 CMD ["node", "server.js"]
