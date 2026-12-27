@@ -4,7 +4,7 @@ require 'json'
 module HanamiApp
   def self.app
     Hanami::Router.new do
-      get '/api/hello' do |env|
+      get '/api/hello', to: ->(env) do
         [
           200,
           { 'Content-Type' => 'application/json' },
@@ -17,7 +17,7 @@ module HanamiApp
         ]
       end
 
-      get '/api/health' do |env|
+      get '/api/health', to: ->(env) do
         [
           200,
           { 'Content-Type' => 'application/json' },
@@ -25,7 +25,7 @@ module HanamiApp
         ]
       end
 
-      get '/health' do |env|
+      get '/health', to: ->(env) do
         [
           200,
           { 'Content-Type' => 'application/json' },

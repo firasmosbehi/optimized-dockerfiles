@@ -1,7 +1,7 @@
 # ==============================================================================
 # STAGE 1: Build Stage
 # ==============================================================================
-FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine AS build
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 
 WORKDIR /src
 
@@ -38,16 +38,15 @@ RUN chown -R dotnet:dotnet /app
 # Switch to non-root user
 USER dotnet
 
-# Expose port
-EXPOSE 8080
+# 8080: gRPC (HTTP/2), 8081: health (HTTP/1); see appsettings.json
+EXPOSE 8080 8081
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:8080/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:8081/health || exit 1
 
 # Set environment variables
-ENV ASPNETCORE_URLS=http://+:8080 \
-    DOTNET_RUNNING_IN_CONTAINER=true \
+ENV DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_EnableDiagnostics=0
 
 # Run the application

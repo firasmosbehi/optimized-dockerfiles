@@ -10,3 +10,7 @@ def root():
 @router.post("/users/")
 def create_user(user: User):
     return {"message": f"User {user.name} created!", "user": user}
+
+@router.get("/health")
+def health():
+    return {"status": "healthy"}

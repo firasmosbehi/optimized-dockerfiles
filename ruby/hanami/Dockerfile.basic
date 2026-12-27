@@ -13,4 +13,4 @@ RUN bundle install
 
 EXPOSE 2300
 
-CMD ["bundle", "exec", "rackup", "-p", "2300"]
+CMD ["bundle", "exec", "puma", "-p", "2300", "config.ru"]

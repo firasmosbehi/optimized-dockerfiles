@@ -23,6 +23,4 @@ class HelloAPI < Grape::API
   get :health do
     { status: 'ok' }
   end
-
-  add_swagger_documentation
 end

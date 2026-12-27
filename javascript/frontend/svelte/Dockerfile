@@ -6,7 +6,7 @@ WORKDIR /app
 
 # Install only dependencies (better caching)
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
 # Copy source code
 COPY . .
@@ -35,6 +35,9 @@ RUN adduser -D appuser
 USER appuser
 
 EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s \
+  CMD wget -qO- http://127.0.0.1:3000/ || exit 1
 
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "build/index.js"]

@@ -36,3 +36,6 @@ coverage/
 # Development
 .env
 .env.local
+
+# Smoke test
+smoke.env

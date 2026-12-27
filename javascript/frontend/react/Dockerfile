@@ -52,7 +52,7 @@ EXPOSE 80
 # Ensures container restart on failure
 # -------------------------------------------------------
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD wget -qO- http://localhost || exit 1
+  CMD wget -qO- http://127.0.0.1/ || exit 1
 
 # -------------------------------------------------------
 # Metadata (optional but good practice)
