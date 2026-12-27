@@ -8,12 +8,16 @@ WORKDIR /app
 # Install Poetry and export plugin
 RUN pip install --no-cache-dir poetry poetry-plugin-export
 
+# App dependencies go in their own venv; Poetry stays on the system Python
+RUN python -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+
 # Copy only dependency files first (for caching)
 COPY pyproject.toml poetry.lock ./
 
 # Install dependencies
 RUN poetry export -f requirements.txt --without-hashes --only main -o requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+RUN /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
 
 # Copy the source code
 COPY src ./src
@@ -23,14 +27,21 @@ FROM python:3.14-slim
 
 WORKDIR /app
 
-# Copy installed packages from builder
-COPY --from=builder /usr/local/lib/python3.14/site-packages /usr/local/lib/python3.14/site-packages
+# Copy the virtualenv from builder
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
 
 # Copy source code
 COPY --from=builder /app/src ./src
 
+ENV PYTHONPATH=/app/src
+
 # Expose port
 EXPOSE 8000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" || exit 1
 
 # Run Uvicorn
 CMD ["uvicorn", "fastapi_demo.main:app", "--host", "0.0.0.0", "--port", "8000"]
