@@ -5,35 +5,28 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
 COPY . .
 RUN npm run build
 
 
 # -------------------------------------------------------
-# 2) Runtime: Node for SSR + Nginx for static assets
+# 2) Runtime: the Node SSR server serves pages and static files
 # -------------------------------------------------------
-
-# Base image containing Nginx AND Node (Alpine)
 FROM node:20-alpine AS runtime
-RUN apk add --no-cache nginx
-
+# tini forwards SIGTERM; node as PID 1 ignores it
+RUN apk add --no-cache tini
 WORKDIR /app
 
-# Copy SSR server bundle
-COPY --from=builder /app/dist/angular/server /app/server
+ENV PORT=4000 NODE_ENV=production
 
-# Copy static browser files to Nginx root
-COPY --from=builder /app/dist/angular/browser /usr/share/nginx/html
+COPY --from=builder /app/dist/angular /app
 
-# Copy Nginx config
-COPY nginx-config/app.conf /etc/nginx/conf.d/default.conf
-
-EXPOSE 80
+EXPOSE 4000
 
 HEALTHCHECK --interval=30s --timeout=5s \
-  CMD wget -qO- http://localhost/ || exit 1
+  CMD wget -qO- http://127.0.0.1:4000/ || exit 1
 
-# Start Nginx + Node
-CMD nginx && node /app/server/main.server.mjs
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["node", "server/server.mjs"]

@@ -11,4 +11,4 @@ RUN npm run build
 
 EXPOSE 4000
 
-CMD ["node", "dist/angular/server/main.server.mjs"]
+CMD ["node", "dist/angular/server/server.mjs"]
