@@ -50,6 +50,11 @@ jobs:
     name: ${{ matrix.example }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # One publisher per example and ref, so an older push cannot finish after a
+    # newer one. PR runs get their own group and never wait.
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && github.run_id || github.ref }}-${{ matrix.example }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -80,11 +85,10 @@ jobs:
           REPO: ${{ secrets.DOCKERHUB_USERNAME }}/optimized-dockerfiles
         run: |
           name=$(basename "$EXAMPLE")
-          for tag in "$name-latest" "$name-$GITHUB_SHA"; do
-            docker tag "smoke/$name:opt" "$REPO:$tag"
-            docker push "$REPO:$tag"
-          done
-          for tag in "$name-basic-latest" "$name-basic-$GITHUB_SHA"; do
-            docker tag "smoke/$name:basic" "$REPO:$tag"
-            docker push "$REPO:$tag"
+          # SHA tags first: -latest moves only once both of those are up.
+          for tag in "$GITHUB_SHA" latest; do
+            docker tag "smoke/$name:opt" "$REPO:$name-$tag"
+            docker push "$REPO:$name-$tag"
+            docker tag "smoke/$name:basic" "$REPO:$name-basic-$tag"
+            docker push "$REPO:$name-basic-$tag"
           done

@@ -16,6 +16,10 @@ examples=$(git ls-files -co --exclude-standard -- '*/Dockerfile' | sed 's|/Docke
         if [ -f "$d/Dockerfile" ]; then echo "$d"; fi
     done)
 [ -n "$examples" ] || { echo "no examples found" >&2; exit 2; }
+# The folder name alone is the public image tag, so a repeat would overwrite one.
+# shellcheck disable=SC2001  # one substitution per line
+dup=$(sed 's|.*/||' <<<"$examples" | sort | uniq -d)
+[ -z "$dup" ] || { echo "duplicate example folder names: $dup" >&2; exit 2; }
 selected=$examples
 
 # ^{commit} also rejects the all-zero SHA and commits missing from a shallow clone.

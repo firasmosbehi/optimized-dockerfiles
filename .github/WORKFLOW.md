@@ -34,3 +34,6 @@ Required repository secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`.
 
 If a job fails on `main`, later pushes do not retry it unless they change the
 same example. Run the workflow manually to publish it.
+
+Do not re-run an old run on `main`: it rebuilds that run's commit and
+republishes old code over `-latest`. Start a new manual run on `main` instead.
